@@ -3,178 +3,149 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>The Void</title>
+    <title>Live Thoughts</title>
     <style>
-        /* --- CORE LAYOUT --- */
-        html, body {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%; 
-            height: 100dvh; /* Mobile viewport fix */
-            background-color: #050505;
-            color: #d1d1d1;
-            font-family: 'Courier New', Courier, monospace;
-            overflow: hidden; 
-            position: fixed; 
-            touch-action: none; 
+        :root {
+            --bg-color: #050505;
+            --text-color: #e0e0e0;
+            --input-bg: rgba(30, 30, 30, 0.6);
         }
 
-        /* --- INPUT AREA --- */
-        #input-container {
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden; /* Critical for the 'void' feel */
+            margin: 0;
+            height: 100vh;
+            width: 100vw;
+            user-select: none; /* Make it feel like a video, not a doc */
+        }
+
+        /* The Input Area */
+        #controls {
             position: fixed;
-            bottom: max(20px, env(safe-area-inset-bottom));
+            bottom: 30px;
             left: 50%;
             transform: translateX(-50%);
             width: 90%;
             max-width: 400px;
-            z-index: 1000;
+            z-index: 100;
+            text-align: center;
         }
 
         input {
             width: 100%;
-            box-sizing: border-box;
-            padding: 12px 15px;
-            background: rgba(30, 30, 30, 0.85);
-            border: 1px solid #444;
+            padding: 15px 20px;
+            background: var(--input-bg);
+            border: 1px solid #333;
             color: #fff;
-            border-radius: 25px;
-            font-family: inherit;
-            font-size: 16px; 
+            border-radius: 50px;
             outline: none;
-            backdrop-filter: blur(4px);
-            text-align: center;
+            backdrop-filter: blur(10px);
+            font-family: inherit;
+            font-size: 1rem;
+            transition: all 0.3s ease;
             box-shadow: 0 4px 15px rgba(0,0,0,0.5);
         }
 
         input:focus {
-            border-color: #888;
-            background: rgba(50, 50, 50, 0.95);
+            background: rgba(50, 50, 50, 0.9);
+            border-color: #666;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
         }
 
-        /* --- THOUGHTS --- */
+        /* The Drifting Thoughts */
         .thought {
             position: absolute;
             white-space: nowrap;
-            cursor: default;
-            will-change: transform;
-            -webkit-user-select: none; 
-            user-select: none;
-            pointer-events: none; 
-            /* Subtle glow for better readability against overlaps */
-            text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+            color: rgba(255, 255, 255, 0.9);
+            cursor: pointer;
+            will-change: transform; /* Performance optimization */
+        }
+        
+        .thought:hover {
+            color: #fff;
+            z-index: 50;
+            text-shadow: 0 0 10px rgba(255,255,255,0.8);
         }
 
-        #status {
-            position: fixed;
-            top: max(10px, env(safe-area-inset-top));
-            left: 15px;
-            font-size: 0.7rem;
-            color: #444;
-            z-index: 500;
+        /* Paused state for reading */
+        .paused {
+            animation-play-state: paused !important;
+            z-index: 60;
+        }
+
+        @keyframes floatLeft {
+            from { transform: translateX(100vw); }
+            to { transform: translateX(-100%); } /* Move completely off screen */
         }
     </style>
 </head>
 <body>
 
-    <div id="status">● connecting...</div>
-    
-    <div id="input-container">
-        <input type="text" id="thoughtInput" placeholder="whisper..." autocomplete="off" maxlength="140">
+    <div id="controls">
+        <input type="text" id="thoughtInput" placeholder="Drop a thought into the void..." maxlength="140" autocomplete="off">
     </div>
 
     <script>
+        // Auto-detect WebSocket protocol (Secure vs Insecure)
         const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
         const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
+
         const input = document.getElementById("thoughtInput");
-        const status = document.getElementById("status");
-
-        // --- LANE SYSTEM CONFIG ---
-        const LANE_HEIGHT = 40; // Pixels per lane (approx text height + padding)
-        // Calculate how many lanes fit on screen (leaving space for input/top)
-        const laneCount = Math.floor((window.innerHeight - 150) / LANE_HEIGHT); 
-        // Track the timestamp when each lane was last used
-        const laneUsage = new Array(laneCount).fill(0); 
-
-        ws.onopen = () => { status.style.color = '#2ecc71'; status.innerText = "● connected"; };
-        ws.onclose = () => { status.style.color = '#e74c3c'; status.innerText = "● disconnected"; };
+        const container = document.body;
 
         ws.onmessage = function(event) {
-            const response = JSON.parse(event.data);
-            if (response.type === 'history') {
-                response.data.forEach((text, i) => {
-                    // Stagger history faster so it fills screen quickly but orderly
-                    setTimeout(() => spawnThought(text), i * 200); 
-                });
-            } else if (response.type === 'new') {
-                spawnThought(response.data);
-            }
+            spawnThought(event.data);
         };
 
         input.addEventListener("keypress", function(event) {
             if (event.key === "Enter" && input.value.trim() !== "") {
                 ws.send(input.value);
-                const originalPlaceholder = input.placeholder;
-                input.value = "";
-                input.blur(); 
-                input.placeholder = "sent.";
-                setTimeout(() => input.placeholder = originalPlaceholder, 1000);
+                // Optional: Spawn your own thought immediately for instant feedback
+                // spawnThought(input.value); 
+                input.value = ""; 
             }
         });
-
-        function getBestLane() {
-            const now = Date.now();
-            let bestLane = 0;
-            let maxTimeDiff = -1;
-
-            // Find the lane that has been empty for the longest time
-            for (let i = 0; i < laneCount; i++) {
-                const diff = now - laneUsage[i];
-                if (diff > maxTimeDiff) {
-                    maxTimeDiff = diff;
-                    bestLane = i;
-                }
-            }
-            
-            // Mark this lane as used just now
-            laneUsage[bestLane] = now;
-            return bestLane;
-        }
 
         function spawnThought(text) {
             const el = document.createElement("div");
             el.className = "thought";
             el.innerText = text;
 
-            // 1. USE SMART LANE (Calculated Top)
-            const laneIndex = getBestLane();
-            // Add slight random offset within the lane so it's not robotic
-            const randomOffset = Math.random() * 10 - 5; 
-            const topPos = 60 + (laneIndex * LANE_HEIGHT) + randomOffset;
+            // 1. Random Vertical Position (avoid top/bottom edges)
+            const row = Math.random() * 80 + 10; // 10% to 90% height
+            el.style.top = `${row}%`;
             
-            // 2. CONSISTENT SPEED
-            // Huge speed differences cause overlaps. 
-            // We make speed depend on text length (longer text moves slightly slower to read)
-            const isMobile = window.innerWidth < 600;
-            const baseTime = isMobile ? 10 : 20; 
-            // Variation is small (+0-5s) to prevent fast text crashing into slow text
-            const duration = baseTime + (text.length * 0.05) + (Math.random() * 5);
+            // 2. Random Speed (Slower is moodier)
+            const duration = 15 + Math.random() * 25; // 15s to 40s
+            el.style.animation = `floatLeft ${duration}s linear forwards`;
+
+            // 3. Random Depth (Size/Opacity)
+            const depth = Math.random(); 
+            const size = 0.8 + (depth * 1.5); // 0.8rem to 2.3rem
+            const opacity = 0.3 + (depth * 0.7); // 0.3 to 1.0 opacity
             
-            el.style.top = `${topPos}px`;
-            el.style.fontSize = `${0.9 + Math.random() * 0.3}rem`;
-            el.style.opacity = 0; 
-
-            // 3. ANIMATION
-            el.style.transition = `transform ${duration}s linear, opacity 1s ease-in`;
-            el.style.transform = `translateX(110vw)`; 
+            el.style.fontSize = `${size}rem`;
+            el.style.opacity = opacity;
             
-            document.body.appendChild(el);
-            void el.offsetWidth; // Force Reflow
+            // Blur things "far away" (small size)
+            if (depth < 0.3) {
+                el.style.filter = "blur(1px)";
+            }
 
-            el.style.opacity = Math.random() * 0.4 + 0.6; 
-            el.style.transform = `translateX(-150vw)`; 
+            // 4. Interaction (Click to Pause)
+            el.addEventListener("click", () => {
+                el.classList.toggle("paused");
+            });
 
-            setTimeout(() => { el.remove(); }, duration * 1000);
+            container.appendChild(el);
+
+            // Cleanup when animation ends
+            setTimeout(() => {
+                el.remove();
+            }, duration * 1000);
         }
     </script>
 </body>
