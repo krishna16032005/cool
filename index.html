@@ -10,20 +10,20 @@
             margin: 0;
             padding: 0;
             width: 100%;
-            height: 100%; /* Fallback */
-            height: 100dvh; /* Dynamic Viewport Height (ignores address bar) */
+            height: 100%; 
+            height: 100dvh; /* Mobile viewport fix */
             background-color: #050505;
             color: #d1d1d1;
             font-family: 'Courier New', Courier, monospace;
-            overflow: hidden; /* CRITICAL: Kills scrollbars */
-            position: fixed; /* CRITICAL: Locks screen for mobile */
-            touch-action: none; /* Disables zoom/scroll gestures */
+            overflow: hidden; 
+            position: fixed; 
+            touch-action: none; 
         }
 
-        /* --- THE INPUT AREA --- */
+        /* --- INPUT AREA --- */
         #input-container {
             position: fixed;
-            bottom: max(20px, env(safe-area-inset-bottom)); /* Respect iPhone Notch */
+            bottom: max(20px, env(safe-area-inset-bottom));
             left: 50%;
             transform: translateX(-50%);
             width: 90%;
@@ -33,14 +33,14 @@
 
         input {
             width: 100%;
-            box-sizing: border-box; /* Fixes padding overflow */
+            box-sizing: border-box;
             padding: 12px 15px;
-            background: rgba(30, 30, 30, 0.85); /* Slightly darker for contrast */
+            background: rgba(30, 30, 30, 0.85);
             border: 1px solid #444;
             color: #fff;
             border-radius: 25px;
             font-family: inherit;
-            font-size: 16px; /* CRITICAL: Prevents iOS auto-zoom on focus */
+            font-size: 16px; 
             outline: none;
             backdrop-filter: blur(4px);
             text-align: center;
@@ -52,19 +52,19 @@
             background: rgba(50, 50, 50, 0.95);
         }
 
-        /* --- THE THOUGHTS --- */
+        /* --- THOUGHTS --- */
         .thought {
             position: absolute;
             white-space: nowrap;
             cursor: default;
             will-change: transform;
-            /* Prevent text selection on mobile taps */
             -webkit-user-select: none; 
             user-select: none;
-            pointer-events: none; /* Let clicks pass through to background */
+            pointer-events: none; 
+            /* Subtle glow for better readability against overlaps */
+            text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
         }
 
-        /* --- STATUS --- */
         #status {
             position: fixed;
             top: max(10px, env(safe-area-inset-top));
@@ -77,7 +77,7 @@
 </head>
 <body>
 
-    <div id="status">● connected</div>
+    <div id="status">● connecting...</div>
     
     <div id="input-container">
         <input type="text" id="thoughtInput" placeholder="whisper..." autocomplete="off" maxlength="140">
@@ -89,6 +89,13 @@
         const input = document.getElementById("thoughtInput");
         const status = document.getElementById("status");
 
+        // --- LANE SYSTEM CONFIG ---
+        const LANE_HEIGHT = 40; // Pixels per lane (approx text height + padding)
+        // Calculate how many lanes fit on screen (leaving space for input/top)
+        const laneCount = Math.floor((window.innerHeight - 150) / LANE_HEIGHT); 
+        // Track the timestamp when each lane was last used
+        const laneUsage = new Array(laneCount).fill(0); 
+
         ws.onopen = () => { status.style.color = '#2ecc71'; status.innerText = "● connected"; };
         ws.onclose = () => { status.style.color = '#e74c3c'; status.innerText = "● disconnected"; };
 
@@ -96,8 +103,8 @@
             const response = JSON.parse(event.data);
             if (response.type === 'history') {
                 response.data.forEach((text, i) => {
-                    // Stagger history loads slightly so they don't clump
-                    setTimeout(() => spawnThought(text), i * 100); 
+                    // Stagger history faster so it fills screen quickly but orderly
+                    setTimeout(() => spawnThought(text), i * 200); 
                 });
             } else if (response.type === 'new') {
                 spawnThought(response.data);
@@ -107,52 +114,65 @@
         input.addEventListener("keypress", function(event) {
             if (event.key === "Enter" && input.value.trim() !== "") {
                 ws.send(input.value);
-                
-                // Mobile UX: feedback
                 const originalPlaceholder = input.placeholder;
                 input.value = "";
-                input.blur(); // Close keyboard on mobile (optional, feels cleaner)
+                input.blur(); 
                 input.placeholder = "sent.";
                 setTimeout(() => input.placeholder = originalPlaceholder, 1000);
             }
         });
+
+        function getBestLane() {
+            const now = Date.now();
+            let bestLane = 0;
+            let maxTimeDiff = -1;
+
+            // Find the lane that has been empty for the longest time
+            for (let i = 0; i < laneCount; i++) {
+                const diff = now - laneUsage[i];
+                if (diff > maxTimeDiff) {
+                    maxTimeDiff = diff;
+                    bestLane = i;
+                }
+            }
+            
+            // Mark this lane as used just now
+            laneUsage[bestLane] = now;
+            return bestLane;
+        }
 
         function spawnThought(text) {
             const el = document.createElement("div");
             el.className = "thought";
             el.innerText = text;
 
-            // Mobile-Friendly Physics
-            // Ensure text doesn't spawn too high (status bar) or too low (keyboard)
-            const maxTop = window.innerHeight - 150; 
-            const minTop = 50;
-            const startY = Math.random() * (maxTop - minTop) + minTop;
+            // 1. USE SMART LANE (Calculated Top)
+            const laneIndex = getBestLane();
+            // Add slight random offset within the lane so it's not robotic
+            const randomOffset = Math.random() * 10 - 5; 
+            const topPos = 60 + (laneIndex * LANE_HEIGHT) + randomOffset;
             
-            // Adjust speed based on screen width (mobile needs faster flow to look good)
+            // 2. CONSISTENT SPEED
+            // Huge speed differences cause overlaps. 
+            // We make speed depend on text length (longer text moves slightly slower to read)
             const isMobile = window.innerWidth < 600;
-            const baseDuration = isMobile ? 8 : 15;
-            const duration = baseDuration + Math.random() * 15;
+            const baseTime = isMobile ? 10 : 20; 
+            // Variation is small (+0-5s) to prevent fast text crashing into slow text
+            const duration = baseTime + (text.length * 0.05) + (Math.random() * 5);
             
-            // Text Sizing
-            const size = 0.9 + Math.random() * 0.5; // Slightly larger for readability
-            
-            el.style.top = `${startY}px`;
-            el.style.fontSize = `${size}rem`;
-            el.style.opacity = 0; // Start invisible, fade in
-            
-            // ANIMATION LOGIC
-            // Start off-screen Right (100vw) -> End off-screen Left (-100vw)
+            el.style.top = `${topPos}px`;
+            el.style.fontSize = `${0.9 + Math.random() * 0.3}rem`;
+            el.style.opacity = 0; 
+
+            // 3. ANIMATION
             el.style.transition = `transform ${duration}s linear, opacity 1s ease-in`;
-            el.style.transform = `translateX(110vw)`; // Start nicely off-screen
+            el.style.transform = `translateX(110vw)`; 
             
             document.body.appendChild(el);
+            void el.offsetWidth; // Force Reflow
 
-            // Force reflow
-            void el.offsetWidth; 
-
-            // Trigger Move
-            el.style.opacity = Math.random() * 0.5 + 0.5; // Fade in to random brightness
-            el.style.transform = `translateX(-150vw)`; // Move way off screen left
+            el.style.opacity = Math.random() * 0.4 + 0.6; 
+            el.style.transform = `translateX(-150vw)`; 
 
             setTimeout(() => { el.remove(); }, duration * 1000);
         }
