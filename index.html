@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Live Thoughts</title>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --text-color: #e0e0e0;
+            --input-bg: rgba(30, 30, 30, 0.6);
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden; /* Critical for the 'void' feel */
+            margin: 0;
+            height: 100vh;
+            width: 100vw;
+            user-select: none; /* Make it feel like a video, not a doc */
+        }
+
+        /* The Input Area */
+        #controls {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 400px;
+            z-index: 100;
+            text-align: center;
+        }
+
+        input {
+            width: 100%;
+            padding: 15px 20px;
+            background: var(--input-bg);
+            border: 1px solid #333;
+            color: #fff;
+            border-radius: 50px;
+            outline: none;
+            backdrop-filter: blur(10px);
+            font-family: inherit;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+
+        input:focus {
+            background: rgba(50, 50, 50, 0.9);
+            border-color: #666;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
+        }
+
+        /* The Drifting Thoughts */
+        .thought {
+            position: absolute;
+            white-space: nowrap;
+            color: rgba(255, 255, 255, 0.9);
+            cursor: pointer;
+            will-change: transform; /* Performance optimization */
+        }
+        
+        .thought:hover {
+            color: #fff;
+            z-index: 50;
+            text-shadow: 0 0 10px rgba(255,255,255,0.8);
+        }
+
+        /* Paused state for reading */
+        .paused {
+            animation-play-state: paused !important;
+            z-index: 60;
+        }
+
+        @keyframes floatLeft {
+            from { transform: translateX(100vw); }
+            to { transform: translateX(-100%); } /* Move completely off screen */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <input type="text" id="thoughtInput" placeholder="Drop a thought into the void..." maxlength="140" autocomplete="off">
+    </div>
+
+    <script>
+        // Auto-detect WebSocket protocol (Secure vs Insecure)
+        const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+        const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
+
+        const input = document.getElementById("thoughtInput");
+        const container = document.body;
+
+        ws.onmessage = function(event) {
+            spawnThought(event.data);
+        };
+
+        input.addEventListener("keypress", function(event) {
+            if (event.key === "Enter" && input.value.trim() !== "") {
+                ws.send(input.value);
+                // Optional: Spawn your own thought immediately for instant feedback
+                // spawnThought(input.value); 
+                input.value = ""; 
+            }
+        });
+
+        function spawnThought(text) {
+            const el = document.createElement("div");
+            el.className = "thought";
+            el.innerText = text;
+
+            // 1. Random Vertical Position (avoid top/bottom edges)
+            const row = Math.random() * 80 + 10; // 10% to 90% height
+            el.style.top = `${row}%`;
+            
+            // 2. Random Speed (Slower is moodier)
+            const duration = 15 + Math.random() * 25; // 15s to 40s
+            el.style.animation = `floatLeft ${duration}s linear forwards`;
+
+            // 3. Random Depth (Size/Opacity)
+            const depth = Math.random(); 
+            const size = 0.8 + (depth * 1.5); // 0.8rem to 2.3rem
+            const opacity = 0.3 + (depth * 0.7); // 0.3 to 1.0 opacity
+            
+            el.style.fontSize = `${size}rem`;
+            el.style.opacity = opacity;
+            
+            // Blur things "far away" (small size)
+            if (depth < 0.3) {
+                el.style.filter = "blur(1px)";
+            }
+
+            // 4. Interaction (Click to Pause)
+            el.addEventListener("click", () => {
+                el.classList.toggle("paused");
+            });
+
+            container.appendChild(el);
+
+            // Cleanup when animation ends
+            setTimeout(() => {
+                el.remove();
+            }, duration * 1000);
+        }
+    </script>
+</body>
+</html>
